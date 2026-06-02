@@ -8,6 +8,8 @@ const pageShortcuts: Record<string, PageId> = {
   '4': 'typing',
   '5': 'cheatsheet',
   '6': 'progress',
+  j: 'journal',
+  n: 'notepad',
   ',': 'settings'
 };
 

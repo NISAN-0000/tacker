@@ -1,12 +1,16 @@
-import { BarChart3, CalendarCheck, Gauge, Keyboard, Map, Settings, Terminal, type LucideIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BarChart3, BookOpen, CalendarCheck, FileText, Gauge, Keyboard, Map, Settings, Terminal, type LucideIcon } from 'lucide-react';
 import appIcon from '../../../build/icon.png';
 import { type PageId, useAppStore } from '../../store/useAppStore';
 import { useRoadmapStore } from '../../store/useRoadmapStore';
+import { todayKey } from '../../utils/dateUtils';
 
 const nav: Array<{ id: PageId; label: string; icon: LucideIcon }> = [
   { id: 'dashboard', label: 'Dashboard', icon: Gauge },
   { id: 'roadmap', label: 'Roadmap', icon: Map },
   { id: 'daily', label: 'Daily Tasks', icon: CalendarCheck },
+  { id: 'journal', label: "Operator's Log", icon: BookOpen },
+  { id: 'notepad', label: 'Notepad', icon: FileText },
   { id: 'typing', label: 'Typing Practice', icon: Keyboard },
   { id: 'cheatsheet', label: 'Cheat Sheet', icon: Terminal },
   { id: 'progress', label: 'Progress', icon: BarChart3 },
@@ -17,9 +21,14 @@ export function Sidebar() {
   const page = useAppStore((state) => state.page);
   const setPage = useAppStore((state) => state.setPage);
   const profile = useRoadmapStore((state) => state.profile);
+  const [todayHasLog, setTodayHasLog] = useState(true);
+
+  useEffect(() => {
+    window.electronAPI.journal.getOne(todayKey()).then((entry) => setTodayHasLog(Boolean(entry)));
+  }, [page]);
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[#16171f] p-4">
+    <aside className="flex w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
       <div className="mb-8 flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded border border-[var(--border-glow)] bg-[rgba(122,162,247,0.10)] text-cyber-cyan">
           <img src={appIcon} alt="" className="h-9 w-9 rounded" />
@@ -45,6 +54,7 @@ export function Sidebar() {
             >
               <Icon size={18} />
               <span className="text-sm">{item.label}</span>
+              {item.id === 'journal' && !todayHasLog ? <span className="ml-auto h-2 w-2 rounded-full bg-cyber-cyan shadow-[0_0_8px_rgba(122,162,247,0.6)]" /> : null}
             </button>
           );
         })}

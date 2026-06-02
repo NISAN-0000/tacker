@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DailyLog, Stage, TypingSessionInput, UserProfile } from '../src/types';
+import type { DailyLog, JournalEntry, Stage, TypingSessionInput, UserProfile } from '../src/types';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   getProfile: () => ipcRenderer.invoke('db:getProfile'),
@@ -33,6 +33,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   exportData: () => ipcRenderer.invoke('db:exportData'),
   resetProgress: () => ipcRenderer.invoke('db:resetProgress'),
+  journal: {
+    upsert: (date: string, data: Partial<JournalEntry>) => ipcRenderer.invoke('journal:upsert', date, data),
+    getOne: (date: string) => ipcRenderer.invoke('journal:getOne', date),
+    getAll: (limit?: number, offset?: number) => ipcRenderer.invoke('journal:getAll', limit, offset),
+    getStarred: () => ipcRenderer.invoke('journal:getStarred'),
+    search: (query: string) => ipcRenderer.invoke('journal:search', query),
+    getByTag: (tag: string) => ipcRenderer.invoke('journal:getByTag', tag),
+    getStats: () => ipcRenderer.invoke('journal:getStats'),
+    getStreak: () => ipcRenderer.invoke('journal:getStreak'),
+    toggleStar: (id: number) => ipcRenderer.invoke('journal:toggleStar', id),
+    delete: (id: number) => ipcRenderer.invoke('journal:delete', id),
+    exportMarkdown: () => ipcRenderer.invoke('journal:exportMarkdown'),
+    getSettings: () => ipcRenderer.invoke('journal:getSettings'),
+    setPin: (pinHash: string) => ipcRenderer.invoke('journal:setPin', pinHash),
+    verifyPin: (pinHash: string) => ipcRenderer.invoke('journal:verifyPin', pinHash),
+    setRequirePin: (requirePin: boolean) => ipcRenderer.invoke('journal:setRequirePin', requirePin)
+  },
   openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
   notify: (title: string, body: string) => ipcRenderer.invoke('app:notify', title, body),
   windowControl: (action: 'minimize' | 'maximize' | 'close') => ipcRenderer.invoke('window:control', action)

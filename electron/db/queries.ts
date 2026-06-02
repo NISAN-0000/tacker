@@ -5,6 +5,9 @@ import type {
   CompleteTaskResult,
   DailyLog,
   DailyScheduleItem,
+  JournalEntry,
+  JournalStats,
+  JournalStreak,
   Milestone,
   SaveTypingSessionResult,
   Stage,
@@ -31,6 +34,24 @@ function getRow<T>(statement: Database.Statement, ...params: unknown[]): T {
 
 function allRows<T>(statement: Database.Statement, ...params: unknown[]): T[] {
   return statement.all(...params) as T[];
+}
+
+const entryTextFields: Array<keyof Pick<JournalEntry, 'title' | 'what_i_learned' | 'what_was_hard' | 'what_i_will_do_tomorrow' | 'free_write' | 'tags'>> = [
+  'title',
+  'what_i_learned',
+  'what_was_hard',
+  'what_i_will_do_tomorrow',
+  'free_write',
+  'tags'
+];
+
+function wordCount(data: Partial<JournalEntry>) {
+  return entryTextFields
+    .map((field) => data[field] ?? '')
+    .join(' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
 }
 
 export function countProfiles(db: Db) {
@@ -328,6 +349,235 @@ export function upsertDailyLog(db: Db, date: string, data: Partial<DailyLog>) {
     );
   }
   return getRow<DailyLog>(db.prepare('SELECT * FROM daily_log WHERE log_date = ? ORDER BY id DESC LIMIT 1'), date);
+}
+
+function getOrCreateJournalStreak(db: Db) {
+  const currentMonth = todaySql().slice(0, 7);
+  db.prepare('INSERT OR IGNORE INTO journal_streaks (id, streak_freezes, last_freeze_reset) VALUES (1, 2, ?)').run(currentMonth);
+  const streak = getRow<JournalStreak & { streak_freezes: number; last_freeze_reset: string }>(
+    db.prepare('SELECT current_streak, longest_streak, last_entry_date, streak_freezes, last_freeze_reset FROM journal_streaks WHERE id = 1')
+  );
+  if ((streak.last_freeze_reset ?? '').slice(0, 7) !== currentMonth) {
+    db.prepare('UPDATE journal_streaks SET streak_freezes = 2, last_freeze_reset = ? WHERE id = 1').run(currentMonth);
+    return { ...streak, streak_freezes: 2, last_freeze_reset: currentMonth };
+  }
+  return streak;
+}
+
+function refreshJournalStreak(db: Db, entryDate: string) {
+  const streak = getOrCreateJournalStreak(db);
+  if (streak.last_entry_date === entryDate) return streak;
+
+  const previous = streak.last_entry_date ? parseISO(streak.last_entry_date) : null;
+  const delta = previous ? differenceInCalendarDays(parseISO(entryDate), previous) : 0;
+  let current = streak.current_streak;
+  let freezes = streak.streak_freezes;
+  let usedFreeze = false;
+
+  if (!previous || delta <= 0) {
+    current = Math.max(1, current);
+  } else if (delta === 1) {
+    current += 1;
+  } else if (freezes > 0) {
+    freezes -= 1;
+    current += 1;
+    usedFreeze = true;
+  } else {
+    current = 1;
+  }
+
+  const longest = Math.max(streak.longest_streak, current);
+  db.prepare('UPDATE journal_streaks SET current_streak = ?, longest_streak = ?, last_entry_date = ?, streak_freezes = ? WHERE id = 1').run(
+    current,
+    longest,
+    entryDate,
+    freezes
+  );
+  return { current_streak: current, longest_streak: longest, last_entry_date: entryDate, streak_freezes: freezes, last_freeze_reset: streak.last_freeze_reset, usedFreeze };
+}
+
+export function upsertJournalEntry(db: Db, entryDate: string, data: Partial<JournalEntry>) {
+  const tx = db.transaction(() => {
+    const existing = getRow<JournalEntry | undefined>(db.prepare('SELECT * FROM journal_entries WHERE entry_date = ?'), entryDate);
+    const merged = { ...(existing ?? {}), ...data, entry_date: entryDate };
+    const count = wordCount(merged);
+    if (existing) {
+      db.prepare(
+        `UPDATE journal_entries SET
+          title = ?, mood = ?, energy = ?, what_i_learned = ?, what_was_hard = ?,
+          what_i_will_do_tomorrow = ?, free_write = ?, tags = ?, word_count = ?,
+          is_starred = ?, is_locked = ?, lock_hint = ?, updated_at = datetime('now')
+         WHERE entry_date = ?`
+      ).run(
+        merged.title ?? '',
+        merged.mood ?? 3,
+        merged.energy ?? 3,
+        merged.what_i_learned ?? '',
+        merged.what_was_hard ?? '',
+        merged.what_i_will_do_tomorrow ?? '',
+        merged.free_write ?? '',
+        merged.tags ?? '',
+        count,
+        merged.is_starred ?? 0,
+        merged.is_locked ?? 0,
+        merged.lock_hint ?? '',
+        entryDate
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO journal_entries
+          (entry_date, title, mood, energy, what_i_learned, what_was_hard, what_i_will_do_tomorrow, free_write, tags, word_count, is_starred, is_locked, lock_hint)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        entryDate,
+        data.title ?? '',
+        data.mood ?? 3,
+        data.energy ?? 3,
+        data.what_i_learned ?? '',
+        data.what_was_hard ?? '',
+        data.what_i_will_do_tomorrow ?? '',
+        data.free_write ?? '',
+        data.tags ?? '',
+        count,
+        data.is_starred ?? 0,
+        data.is_locked ?? 0,
+        data.lock_hint ?? ''
+      );
+    }
+    const streak = refreshJournalStreak(db, entryDate);
+    const entry = getJournalEntry(db, entryDate);
+    return { ...entry!, streak };
+  });
+  return tx();
+}
+
+export function getJournalEntry(db: Db, entryDate: string) {
+  return getRow<JournalEntry | undefined>(db.prepare('SELECT * FROM journal_entries WHERE entry_date = ?'), entryDate) ?? null;
+}
+
+export function getJournalEntries(db: Db, limit = 100, offset = 0) {
+  return allRows<JournalEntry>(db.prepare('SELECT * FROM journal_entries ORDER BY entry_date DESC LIMIT ? OFFSET ?'), limit, offset);
+}
+
+export function getStarredEntries(db: Db) {
+  return allRows<JournalEntry>(db.prepare('SELECT * FROM journal_entries WHERE is_starred = 1 ORDER BY entry_date DESC'));
+}
+
+export function searchJournalEntries(db: Db, query: string) {
+  const term = `%${query}%`;
+  return allRows<JournalEntry>(
+    db.prepare(
+      `SELECT * FROM journal_entries
+       WHERE title LIKE ? OR what_i_learned LIKE ? OR what_was_hard LIKE ? OR what_i_will_do_tomorrow LIKE ? OR free_write LIKE ? OR tags LIKE ?
+       ORDER BY entry_date DESC`
+    ),
+    term,
+    term,
+    term,
+    term,
+    term,
+    term
+  );
+}
+
+export function getJournalEntriesByTag(db: Db, tag: string) {
+  return allRows<JournalEntry>(db.prepare('SELECT * FROM journal_entries WHERE lower(tags) LIKE ? ORDER BY entry_date DESC'), `%${tag.toLowerCase()}%`);
+}
+
+export function getJournalStats(db: Db): JournalStats {
+  const totals = getRow<{ total_entries: number; total_words: number; avg_mood: number; avg_energy: number; starred_count: number }>(
+    db.prepare(
+      `SELECT COUNT(*) AS total_entries,
+        COALESCE(SUM(word_count), 0) AS total_words,
+        COALESCE(ROUND(AVG(mood), 1), 0) AS avg_mood,
+        COALESCE(ROUND(AVG(energy), 1), 0) AS avg_energy,
+        SUM(CASE WHEN is_starred = 1 THEN 1 ELSE 0 END) AS starred_count
+       FROM journal_entries`
+    )
+  );
+  const streak = getOrCreateJournalStreak(db);
+  const tagCounts = new Map<string, number>();
+  allRows<{ tags: string }>(db.prepare("SELECT tags FROM journal_entries WHERE tags != ''")).forEach((row) => {
+    row.tags
+      .split(',')
+      .map((tag) => tag.trim().toLowerCase())
+      .filter(Boolean)
+      .forEach((tag) => tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1));
+  });
+  const most_used_tags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 10)
+    .map(([tag]) => tag);
+  return {
+    ...totals,
+    current_streak: streak.current_streak,
+    longest_streak: streak.longest_streak,
+    streak_freezes: streak.streak_freezes,
+    most_used_tags
+  };
+}
+
+export function toggleStarEntry(db: Db, id: number) {
+  db.prepare('UPDATE journal_entries SET is_starred = CASE WHEN is_starred = 1 THEN 0 ELSE 1 END, updated_at = datetime(\'now\') WHERE id = ?').run(id);
+  return getRow<JournalEntry>(db.prepare('SELECT * FROM journal_entries WHERE id = ?'), id);
+}
+
+export function deleteJournalEntry(db: Db, id: number) {
+  db.prepare('DELETE FROM journal_entries WHERE id = ?').run(id);
+  return { success: true };
+}
+
+export function getJournalStreak(db: Db) {
+  return getOrCreateJournalStreak(db);
+}
+
+export function setJournalPin(db: Db, pinHash: string) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('journal_pin_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(pinHash);
+  return { success: true };
+}
+
+export function getJournalSettings(db: Db) {
+  const pin = getRow<{ value: string } | undefined>(db.prepare("SELECT value FROM app_settings WHERE key = 'journal_pin_hash'"));
+  const requirePin = getRow<{ value: string } | undefined>(db.prepare("SELECT value FROM app_settings WHERE key = 'journal_require_pin'"));
+  return { hasPin: Boolean(pin?.value), requirePin: requirePin?.value === '1' };
+}
+
+export function setJournalRequirePin(db: Db, requirePin: boolean) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('journal_require_pin', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(requirePin ? '1' : '0');
+  return getJournalSettings(db);
+}
+
+export function verifyJournalPin(db: Db, pinHash: string) {
+  const pin = getRow<{ value: string } | undefined>(db.prepare("SELECT value FROM app_settings WHERE key = 'journal_pin_hash'"));
+  return { valid: Boolean(pin?.value && pin.value === pinHash) };
+}
+
+export function exportJournalAsMarkdown(db: Db) {
+  const mood = ['exhausted', 'tired', 'neutral', 'good', 'energized'];
+  const energy = ['scattered', 'distracted', 'focused', 'sharp', 'in the zone'];
+  return allRows<JournalEntry>(db.prepare('SELECT * FROM journal_entries ORDER BY entry_date ASC'))
+    .map((entry) =>
+      [
+        `# ${entry.entry_date} - ${entry.title || "Operator's Log"}`,
+        `**Mood:** ${mood[Math.max(0, entry.mood - 1)] ?? 'neutral'} | **Energy:** ${energy[Math.max(0, entry.energy - 1)] ?? 'focused'}`,
+        `**Tags:** ${entry.tags || 'none'}`,
+        '',
+        '## What I Learned',
+        entry.what_i_learned || '',
+        '',
+        '## What Was Hard',
+        entry.what_was_hard || '',
+        '',
+        "## Tomorrow's Mission",
+        entry.what_i_will_do_tomorrow || '',
+        '',
+        '## Notes',
+        entry.free_write || '',
+        '',
+        '---'
+      ].join('\n')
+    )
+    .join('\n\n');
 }
 
 export function addStudyMinutes(db: Db, date: string, minutes: number) {

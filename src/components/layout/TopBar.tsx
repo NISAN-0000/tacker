@@ -4,7 +4,7 @@ import { useRoadmapStore } from '../../store/useRoadmapStore';
 export function TopBar() {
   const profile = useRoadmapStore((state) => state.profile);
   return (
-    <header className="drag-region flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[#13141c] px-4">
+    <header className="drag-region flex h-12 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4">
       <div className="flex items-center gap-3">
         <div className="h-2 w-2 rounded-full bg-cyber-cyan shadow-[0_0_10px_rgba(122,162,247,0.55)]" />
         <span className="font-display text-sm uppercase text-cyber-text">Cloud Security Roadmap Tracker</span>

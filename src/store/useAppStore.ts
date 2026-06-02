@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { CompleteTaskResult, Milestone, Stage } from '../types';
 
-export type PageId = 'dashboard' | 'roadmap' | 'daily' | 'progress' | 'typing' | 'cheatsheet' | 'settings';
+export type PageId = 'dashboard' | 'roadmap' | 'daily' | 'journal' | 'notepad' | 'progress' | 'typing' | 'cheatsheet' | 'settings';
 
 interface XpToast {
   id: number;
@@ -11,9 +11,11 @@ interface XpToast {
 interface AppState {
   page: PageId;
   selectedStageId: string | null;
+  selectedJournalDate: string | null;
   xpToasts: XpToast[];
   unlockModal: { title: string; body: string } | null;
   setPage: (page: PageId, selectedStageId?: string | null) => void;
+  openJournalDate: (date: string) => void;
   addXpToast: (xp: number) => void;
   dismissXpToast: (id: number) => void;
   showUnlock: (stage: Stage | undefined, allComplete?: boolean) => void;
@@ -36,9 +38,11 @@ const narratives: Record<string, string> = {
 export const useAppStore = create<AppState>((set) => ({
   page: 'dashboard',
   selectedStageId: null,
+  selectedJournalDate: null,
   xpToasts: [],
   unlockModal: null,
   setPage: (page, selectedStageId = null) => set({ page, selectedStageId }),
+  openJournalDate: (date) => set({ page: 'journal', selectedJournalDate: date }),
   addXpToast: (xp) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     set((state) => ({ xpToasts: [...state.xpToasts, { id, xp }] }));

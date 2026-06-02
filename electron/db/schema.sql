@@ -113,3 +113,36 @@ CREATE TABLE IF NOT EXISTS daily_schedule (
   is_completed INTEGER DEFAULT 0,
   FOREIGN KEY (task_id) REFERENCES tasks(id)
 );
+
+CREATE TABLE IF NOT EXISTS journal_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry_date TEXT NOT NULL UNIQUE,
+  title TEXT DEFAULT '',
+  mood INTEGER DEFAULT 3,
+  energy INTEGER DEFAULT 3,
+  what_i_learned TEXT DEFAULT '',
+  what_was_hard TEXT DEFAULT '',
+  what_i_will_do_tomorrow TEXT DEFAULT '',
+  free_write TEXT DEFAULT '',
+  tags TEXT DEFAULT '',
+  word_count INTEGER DEFAULT 0,
+  is_starred INTEGER DEFAULT 0,
+  is_locked INTEGER DEFAULT 0,
+  lock_hint TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS journal_streaks (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  current_streak INTEGER DEFAULT 0,
+  longest_streak INTEGER DEFAULT 0,
+  last_entry_date TEXT DEFAULT '',
+  streak_freezes INTEGER DEFAULT 2,
+  last_freeze_reset TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT DEFAULT ''
+);

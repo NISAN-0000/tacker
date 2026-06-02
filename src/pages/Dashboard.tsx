@@ -1,4 +1,5 @@
 import { ContributionGrid } from '../components/dashboard/ContributionGrid';
+import { JournalActivityGrid } from '../components/dashboard/JournalActivityGrid';
 import { StageOverviewCard } from '../components/dashboard/StageOverviewCard';
 import { StreakCard } from '../components/dashboard/StreakCard';
 import { TodayTasksWidget } from '../components/dashboard/TodayTasksWidget';
@@ -35,6 +36,7 @@ export function Dashboard() {
         </div>
       </section>
       <ContributionGrid />
+      <JournalActivityGrid />
       <div className="grid gap-5 xl:grid-cols-2">
         <StageOverviewCard />
         <MilestoneList compact />

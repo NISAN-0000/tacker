@@ -14,7 +14,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <TopBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="min-w-0 flex-1 overflow-y-auto bg-cyber-bg p-6">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top_right,rgba(122,162,247,0.045),transparent_34%),var(--bg-primary)] p-6">{children}</main>
       </div>
       {xpToasts.map((toast) => (
         <div key={toast.id} className="xp-float">

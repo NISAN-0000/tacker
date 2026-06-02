@@ -64,6 +64,50 @@ export interface DailyLog {
   notes: string | null;
 }
 
+export interface JournalEntry {
+  id: number;
+  entry_date: string;
+  title: string;
+  mood: number;
+  energy: number;
+  what_i_learned: string;
+  what_was_hard: string;
+  what_i_will_do_tomorrow: string;
+  free_write: string;
+  tags: string;
+  word_count: number;
+  is_starred: number;
+  is_locked: number;
+  lock_hint: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JournalStreak {
+  current_streak: number;
+  longest_streak: number;
+  last_entry_date: string;
+  streak_freezes: number;
+  last_freeze_reset?: string;
+}
+
+export interface JournalStats {
+  total_entries: number;
+  total_words: number;
+  current_streak: number;
+  longest_streak: number;
+  starred_count: number;
+  avg_mood: number;
+  avg_energy: number;
+  most_used_tags: string[];
+  streak_freezes: number;
+}
+
+export interface JournalSettings {
+  hasPin: boolean;
+  requirePin: boolean;
+}
+
 export interface Milestone {
   id: string;
   title: string;
@@ -217,6 +261,23 @@ export interface ElectronAPI {
   getTypingOverallStats: () => Promise<TypingOverallStats>;
   exportData: () => Promise<unknown>;
   resetProgress: () => Promise<{ success: boolean }>;
+  journal: {
+    upsert: (date: string, data: Partial<JournalEntry>) => Promise<JournalEntry & { streak?: JournalStreak & { usedFreeze?: boolean } }>;
+    getOne: (date: string) => Promise<JournalEntry | null>;
+    getAll: (limit?: number, offset?: number) => Promise<JournalEntry[]>;
+    getStarred: () => Promise<JournalEntry[]>;
+    search: (query: string) => Promise<JournalEntry[]>;
+    getByTag: (tag: string) => Promise<JournalEntry[]>;
+    getStats: () => Promise<JournalStats>;
+    getStreak: () => Promise<JournalStreak>;
+    toggleStar: (id: number) => Promise<JournalEntry>;
+    delete: (id: number) => Promise<{ success: boolean }>;
+    exportMarkdown: () => Promise<{ saved: boolean }>;
+    getSettings: () => Promise<JournalSettings>;
+    setPin: (pinHash: string) => Promise<{ success: boolean }>;
+    verifyPin: (pinHash: string) => Promise<{ valid: boolean }>;
+    setRequirePin: (requirePin: boolean) => Promise<JournalSettings>;
+  };
   notify: (title: string, body: string) => Promise<void>;
   windowControl: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;
 }

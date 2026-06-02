@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, Notification, shell } from 'electron';
 import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { electronApp, is, optimizer } from '@electron-toolkit/utils';
 import { initDatabase, getDatabase } from './db/database';
 import {
@@ -7,10 +8,18 @@ import {
   addStudyMinutes,
   completeTask,
   exportAllData,
+  exportJournalAsMarkdown,
   generateDailySchedule,
   getDailyLogs,
   getDailySchedule,
+  getJournalEntries,
+  getJournalEntriesByTag,
+  getJournalEntry,
+  getJournalSettings,
+  getJournalStats,
+  getJournalStreak,
   getMilestones,
+  getStarredEntries,
   getTypingDailyStats,
   getTypingOverallStats,
   getTypingPersonalBests,
@@ -22,13 +31,20 @@ import {
   resetProgress,
   saveTopicNotes,
   saveTypingSession,
+  searchJournalEntries,
   setLastDigestDate,
+  setJournalPin,
+  setJournalRequirePin,
+  toggleStarEntry,
   uncompleteTask,
   updateProfile,
   updateStage,
-  upsertDailyLog
+  upsertDailyLog,
+  upsertJournalEntry,
+  deleteJournalEntry,
+  verifyJournalPin
 } from './db/queries';
-import type { DailyLog, Stage, UserProfile } from '../src/types';
+import type { DailyLog, JournalEntry, Stage, UserProfile } from '../src/types';
 
 let mainWindow: BrowserWindow | null = null;
 const appIconPath = app.isPackaged
@@ -45,7 +61,7 @@ function createWindow() {
     icon: appIconPath,
     frame: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-    backgroundColor: '#080C18',
+    backgroundColor: '#050712',
     webPreferences: {
       preload: join(__dirname, '../preload/preload.js'),
       sandbox: false,
@@ -95,6 +111,31 @@ function registerIpc() {
   ipcMain.handle('db:getTypingOverallStats', () => getTypingOverallStats(getDatabase()));
   ipcMain.handle('db:exportData', () => exportAllData(getDatabase()));
   ipcMain.handle('db:resetProgress', () => resetProgress(getDatabase()));
+  ipcMain.handle('journal:upsert', (_event, date: string, data: Partial<JournalEntry>) => upsertJournalEntry(getDatabase(), date, data));
+  ipcMain.handle('journal:getOne', (_event, date: string) => getJournalEntry(getDatabase(), date));
+  ipcMain.handle('journal:getAll', (_event, limit?: number, offset?: number) => getJournalEntries(getDatabase(), limit, offset));
+  ipcMain.handle('journal:getStarred', () => getStarredEntries(getDatabase()));
+  ipcMain.handle('journal:search', (_event, query: string) => searchJournalEntries(getDatabase(), query));
+  ipcMain.handle('journal:getByTag', (_event, tag: string) => getJournalEntriesByTag(getDatabase(), tag));
+  ipcMain.handle('journal:getStats', () => getJournalStats(getDatabase()));
+  ipcMain.handle('journal:getStreak', () => getJournalStreak(getDatabase()));
+  ipcMain.handle('journal:toggleStar', (_event, id: number) => toggleStarEntry(getDatabase(), id));
+  ipcMain.handle('journal:delete', (_event, id: number) => deleteJournalEntry(getDatabase(), id));
+  ipcMain.handle('journal:getSettings', () => getJournalSettings(getDatabase()));
+  ipcMain.handle('journal:setPin', (_event, pinHash: string) => setJournalPin(getDatabase(), pinHash));
+  ipcMain.handle('journal:verifyPin', (_event, pinHash: string) => verifyJournalPin(getDatabase(), pinHash));
+  ipcMain.handle('journal:setRequirePin', (_event, requirePin: boolean) => setJournalRequirePin(getDatabase(), requirePin));
+  ipcMain.handle('journal:exportMarkdown', async () => {
+    const markdown = exportJournalAsMarkdown(getDatabase());
+    const { filePath } = await import('electron').then(({ dialog }) =>
+      dialog.showSaveDialog({
+        defaultPath: `operators-log-${new Date().toISOString().slice(0, 10)}.md`,
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      })
+    );
+    if (filePath) writeFileSync(filePath, markdown, 'utf-8');
+    return { saved: Boolean(filePath) };
+  });
   ipcMain.handle('app:openExternal', (_event, url: string) => shell.openExternal(url));
   ipcMain.handle('app:notify', (_event, title: string, body: string) => {
     if (Notification.isSupported()) new Notification({ title, body }).show();

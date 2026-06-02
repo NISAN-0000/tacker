@@ -5,6 +5,10 @@ import type {
   DailyLog,
   DailyScheduleItem,
   ElectronAPI,
+  JournalEntry,
+  JournalSettings,
+  JournalStats,
+  JournalStreak,
   Milestone,
   Stage,
   Task,
@@ -29,6 +33,9 @@ interface BrowserState {
   milestoneUnlocks: Record<string, string>;
   typingSessions: TypingSession[];
   topicNotes: Record<string, string>;
+  journalEntries: JournalEntry[];
+  journalStreak: JournalStreak;
+  journalSettings: JournalSettings & { pinHash: string };
 }
 
 const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -58,7 +65,10 @@ function initialState(): BrowserState {
     dailyLogs: {},
     milestoneUnlocks: {},
     typingSessions: [],
-    topicNotes: {}
+    topicNotes: {},
+    journalEntries: [],
+    journalStreak: { current_streak: 0, longest_streak: 0, last_entry_date: '', streak_freezes: 2, last_freeze_reset: dateSql().slice(0, 7) },
+    journalSettings: { hasPin: false, requirePin: false, pinHash: '' }
   };
 }
 
@@ -273,6 +283,59 @@ function getTypingDailyStatsFromState(state: BrowserState, days = 30): TypingDai
     .slice(0, days);
 }
 
+function journalWordCount(entry: Partial<JournalEntry>) {
+  return [entry.title, entry.what_i_learned, entry.what_was_hard, entry.what_i_will_do_tomorrow, entry.free_write, entry.tags]
+    .join(' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+function refreshJournalStreakInState(state: BrowserState, entryDate: string) {
+  const currentMonth = entryDate.slice(0, 7);
+  if (state.journalStreak.last_freeze_reset !== currentMonth) {
+    state.journalStreak.streak_freezes = 2;
+    state.journalStreak.last_freeze_reset = currentMonth;
+  }
+  if (state.journalStreak.last_entry_date === entryDate) return { ...state.journalStreak, usedFreeze: false };
+  const previous = state.journalStreak.last_entry_date;
+  const delta = previous ? Math.floor((new Date(entryDate).getTime() - new Date(previous).getTime()) / 86400000) : 0;
+  let usedFreeze = false;
+  if (!previous || delta <= 0) state.journalStreak.current_streak = Math.max(1, state.journalStreak.current_streak);
+  else if (delta === 1) state.journalStreak.current_streak += 1;
+  else if (state.journalStreak.streak_freezes > 0) {
+    state.journalStreak.streak_freezes -= 1;
+    state.journalStreak.current_streak += 1;
+    usedFreeze = true;
+  } else state.journalStreak.current_streak = 1;
+  state.journalStreak.longest_streak = Math.max(state.journalStreak.longest_streak, state.journalStreak.current_streak);
+  state.journalStreak.last_entry_date = entryDate;
+  return { ...state.journalStreak, usedFreeze };
+}
+
+function journalStatsFromState(state: BrowserState): JournalStats {
+  const tagCounts = new Map<string, number>();
+  state.journalEntries.forEach((entry) =>
+    entry.tags
+      .split(',')
+      .map((tag) => tag.trim().toLowerCase())
+      .filter(Boolean)
+      .forEach((tag) => tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1))
+  );
+  const total = state.journalEntries.length || 1;
+  return {
+    total_entries: state.journalEntries.length,
+    total_words: state.journalEntries.reduce((sum, entry) => sum + entry.word_count, 0),
+    current_streak: state.journalStreak.current_streak,
+    longest_streak: state.journalStreak.longest_streak,
+    starred_count: state.journalEntries.filter((entry) => entry.is_starred === 1).length,
+    avg_mood: state.journalEntries.length ? Number((state.journalEntries.reduce((sum, entry) => sum + entry.mood, 0) / total).toFixed(1)) : 0,
+    avg_energy: state.journalEntries.length ? Number((state.journalEntries.reduce((sum, entry) => sum + entry.energy, 0) / total).toFixed(1)) : 0,
+    most_used_tags: Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([tag]) => tag),
+    streak_freezes: state.journalStreak.streak_freezes
+  };
+}
+
 export function createBrowserElectronApi(): ElectronAPI {
   return {
     async getProfile() {
@@ -472,6 +535,106 @@ export function createBrowserElectronApi(): ElectronAPI {
     async resetProgress() {
       writeState(initialState());
       return { success: true };
+    },
+    journal: {
+      async upsert(date, data) {
+        const state = readState();
+        const now = nowSql();
+        const existing = state.journalEntries.find((entry) => entry.entry_date === date);
+        const entry: JournalEntry = {
+          id: existing?.id ?? state.journalEntries.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+          entry_date: date,
+          title: data.title ?? existing?.title ?? '',
+          mood: data.mood ?? existing?.mood ?? 3,
+          energy: data.energy ?? existing?.energy ?? 3,
+          what_i_learned: data.what_i_learned ?? existing?.what_i_learned ?? '',
+          what_was_hard: data.what_was_hard ?? existing?.what_was_hard ?? '',
+          what_i_will_do_tomorrow: data.what_i_will_do_tomorrow ?? existing?.what_i_will_do_tomorrow ?? '',
+          free_write: data.free_write ?? existing?.free_write ?? '',
+          tags: data.tags ?? existing?.tags ?? '',
+          word_count: 0,
+          is_starred: data.is_starred ?? existing?.is_starred ?? 0,
+          is_locked: data.is_locked ?? existing?.is_locked ?? 0,
+          lock_hint: data.lock_hint ?? existing?.lock_hint ?? '',
+          created_at: existing?.created_at ?? now,
+          updated_at: now
+        };
+        entry.word_count = journalWordCount(entry);
+        state.journalEntries = [entry, ...state.journalEntries.filter((item) => item.entry_date !== date)].sort((a, b) => b.entry_date.localeCompare(a.entry_date));
+        const streak = refreshJournalStreakInState(state, date);
+        writeState(state);
+        return { ...entry, streak };
+      },
+      async getOne(date) {
+        return readState().journalEntries.find((entry) => entry.entry_date === date) ?? null;
+      },
+      async getAll(limit = 100, offset = 0) {
+        return readState().journalEntries.sort((a, b) => b.entry_date.localeCompare(a.entry_date)).slice(offset, offset + limit);
+      },
+      async getStarred() {
+        return readState().journalEntries.filter((entry) => entry.is_starred === 1).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
+      },
+      async search(query) {
+        const term = query.toLowerCase();
+        return readState().journalEntries.filter((entry) =>
+          [entry.title, entry.what_i_learned, entry.what_was_hard, entry.what_i_will_do_tomorrow, entry.free_write, entry.tags].some((value) =>
+            value.toLowerCase().includes(term)
+          )
+        );
+      },
+      async getByTag(tag) {
+        return readState().journalEntries.filter((entry) => entry.tags.toLowerCase().split(',').map((item) => item.trim()).includes(tag.toLowerCase()));
+      },
+      async getStats() {
+        return journalStatsFromState(readState());
+      },
+      async getStreak() {
+        return readState().journalStreak;
+      },
+      async toggleStar(id) {
+        const state = readState();
+        state.journalEntries = state.journalEntries.map((entry) => (entry.id === id ? { ...entry, is_starred: entry.is_starred ? 0 : 1 } : entry));
+        writeState(state);
+        return state.journalEntries.find((entry) => entry.id === id)!;
+      },
+      async delete(id) {
+        const state = readState();
+        state.journalEntries = state.journalEntries.filter((entry) => entry.id !== id);
+        writeState(state);
+        return { success: true };
+      },
+      async exportMarkdown() {
+        const state = readState();
+        const content = state.journalEntries
+          .slice()
+          .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+          .map((entry) => `# ${entry.entry_date} - ${entry.title || "Operator's Log"}\n\n## What I Learned\n${entry.what_i_learned}\n\n## What Was Hard\n${entry.what_was_hard}\n\n## Tomorrow's Mission\n${entry.what_i_will_do_tomorrow}\n\n## Notes\n${entry.free_write}\n\n---`)
+          .join('\n\n');
+        const anchor = document.createElement('a');
+        anchor.href = `data:text/markdown;charset=utf-8,${encodeURIComponent(content)}`;
+        anchor.download = `operators-log-${dateSql()}.md`;
+        anchor.click();
+        return { saved: true };
+      },
+      async getSettings() {
+        const settings = readState().journalSettings;
+        return { hasPin: Boolean(settings.pinHash), requirePin: settings.requirePin };
+      },
+      async setPin(pinHash) {
+        const state = readState();
+        state.journalSettings = { ...state.journalSettings, pinHash, hasPin: true };
+        writeState(state);
+        return { success: true };
+      },
+      async verifyPin(pinHash) {
+        return { valid: readState().journalSettings.pinHash === pinHash };
+      },
+      async setRequirePin(requirePin) {
+        const state = readState();
+        state.journalSettings = { ...state.journalSettings, requirePin };
+        writeState(state);
+        return { hasPin: Boolean(state.journalSettings.pinHash), requirePin };
+      }
     },
     async notify(title, body) {
       if ('Notification' in window && Notification.permission === 'granted') {

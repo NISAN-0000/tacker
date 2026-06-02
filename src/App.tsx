@@ -6,6 +6,8 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { CheatSheet } from './pages/CheatSheet';
 import { Dashboard } from './pages/Dashboard';
 import { DailyTasks } from './pages/DailyTasks';
+import { Journal } from './pages/Journal';
+import { Notepad } from './pages/Notepad';
 import { Progress } from './pages/Progress';
 import { Roadmap } from './pages/Roadmap';
 import { Settings } from './pages/Settings';
@@ -57,6 +59,8 @@ export default function App() {
       {page === 'dashboard' && <Dashboard />}
       {page === 'roadmap' && <Roadmap />}
       {page === 'daily' && <DailyTasks />}
+      {page === 'journal' && <Journal />}
+      {page === 'notepad' && <Notepad />}
       {page === 'progress' && <Progress />}
       {page === 'typing' && <TypingPractice />}
       {page === 'cheatsheet' && <CheatSheet />}

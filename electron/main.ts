@@ -61,7 +61,7 @@ function createWindow() {
     icon: appIconPath,
     frame: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-    backgroundColor: '#050712',
+    backgroundColor: '#000000',
     webPreferences: {
       preload: join(__dirname, '../preload/preload.js'),
       sandbox: false,
